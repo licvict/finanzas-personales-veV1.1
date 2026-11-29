@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { PieChart, Receipt, Wallet, LayoutDashboard, Archive, CheckCircle2 } from 'lucide-react';
+import {
+  PieChart,
+  Receipt,
+  Wallet,
+  LayoutDashboard,
+  TrendingUp,
+  Archive,
+  CheckCircle2,
+} from 'lucide-react';
 import { MONTHS } from '../data/initialState';
 import { formatUSD, formatVES, convertAmount } from '../utils/financeEngine';
 
@@ -46,6 +54,13 @@ export default function HomeView({
       icon: LayoutDashboard,
       badge: 'bg-slate-800 text-white',
     },
+    {
+      id: 'rates',
+      title: 'Tasas BCV',
+      desc: 'Historial de tasas por fecha',
+      icon: TrendingUp,
+      badge: 'bg-teal-600 text-white',
+    },
   ];
 
   return (
@@ -82,16 +97,19 @@ export default function HomeView({
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        {cards.map((card) => {
+        {cards.map((card, idx) => {
           const Icon = card.icon;
+          const isLastOdd = cards.length % 2 === 1 && idx === cards.length - 1;
           return (
             <button
               key={card.id}
               onClick={() => onSelectTab(card.id)}
-              className="bg-white border border-slate-200 hover:border-emerald-500 rounded-2xl p-4 text-left shadow-xs transition-all"
+              className={`bg-white border border-slate-200 hover:border-emerald-500 rounded-2xl p-4 text-left shadow-xs transition-all ${
+                isLastOdd ? 'col-span-2' : ''
+              }`}
             >
               <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 ${card.badge}`}>
-                <Icon className="w-4 h-4" />
+                <Icon className="w-4 h-4"/>
               </div>
               <h2 className="text-sm font-bold text-slate-900">{card.title}</h2>
               <p className="text-xs text-slate-500 mt-1 leading-snug">{card.desc}</p>
@@ -103,7 +121,7 @@ export default function HomeView({
       {isArchivedYear && archivedSummary && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
           <div className="flex items-center gap-2 text-amber-800 font-bold text-xs">
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4"/>
             <span>Resumen Histórico {selectedYear} (Modo Consulta)</span>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
@@ -132,7 +150,7 @@ export default function HomeView({
           onClick={() => setShowCloseModal(true)}
           className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold"
         >
-          <Archive className="w-4 h-4 text-slate-500" />
+          <Archive className="w-4 h-4 text-slate-500"/>
           Cerrar Año {selectedYear} e Iniciar {selectedYear + 1}
         </button>
       )}
