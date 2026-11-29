@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+html,
+body {
+  background-color: #020617;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Ocultar barra de scroll horizontal en selector de meses manteniendo deslizamiento táctil */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
