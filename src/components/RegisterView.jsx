@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, Check } from 'lucide-react';
+import { Plus, Edit2, Trash2, Check, ArrowDownLeft } from 'lucide-react';
 import { BLOCKS_META, PAYMENT_METHODS } from '../data/initialState';
 import {
   formatUSD,
@@ -17,12 +17,28 @@ export default function RegisterView({
   onUpdateMonth,
   accounts,
   onReconcileTransaction,
+  onAdjustAccountBalance,
   rate,
   isReadOnly,
 }) {
-  const [editingIncome, setEditingIncome] = useState(false);
-  const [tempIncome, setTempIncome] = useState(String(monthData.incomeUSD));
+  const incomes = monthData.incomes || [];
 
+  // Formulario de nuevo ingreso en el bloque superior oscuro
+  const [incomeConcept, setIncomeConcept] = useState('');
+  const [incomeAmount, setIncomeAmount] = useState('');
+  const [incomeCurrency, setIncomeCurrency] = useState('USD');
+  const [incomeAccountId, setIncomeAccountId] = useState(accounts[0]?.id || '');
+
+  // Edición en cascada de ingresos
+  const [editingIncomeId, setEditingIncomeId] = useState(null);
+  const [incomeDraft, setIncomeDraft] = useState({
+    concept: '',
+    amountNative: '',
+    currency: 'USD',
+    accountId: accounts[0]?.id || '',
+  });
+
+  // Formulario de gasto / movimiento en bloques
   const [selectedBlock, setSelectedBlock] = useState('variables');
   const [concept, setConcept] = useState('');
   const [amount, setAmount] = useState('');
@@ -30,23 +46,98 @@ export default function RegisterView({
   const [accountId, setAccountId] = useState(accounts[0]?.id || '');
   const [paymentMethod, setPaymentMethod] = useState('pago_movil');
 
+  // Edición en cascada de movimientos
   const [editingTxId, setEditingTxId] = useState(null);
   const [txDraft, setTxDraft] = useState({});
 
   const budgetEval = evaluateBudget(monthData.budgetItems, frequency, monthData.incomeUSD);
   const execSummary = computeExecutionSummary(monthData.transactions);
 
+  const numericIncome = parseFloat(incomeAmount) || 0;
+  const previewIncomeUSD = convertAmount(numericIncome, incomeCurrency, 'USD', rate);
+  const previewIncomeVES = convertAmount(numericIncome, incomeCurrency, 'VES', rate);
+
   const numericAmount = parseFloat(amount) || 0;
   const feeInfo = calculateFeeDetails(numericAmount, paymentMethod);
   const previewTotalUSD = convertAmount(feeInfo.totalDebit, currency, 'USD', rate);
 
-  const handleSaveIncome = (e) => {
+  const recalculateMonth = (nextIncomes, nextTransactions) => {
+    const totalIncomeUSD = round(
+      nextIncomes.reduce((acc, item) => acc + (Number(item.amountUSD) || 0), 0)
+    );
+    onUpdateMonth({
+      ...monthData,
+      incomeUSD: totalIncomeUSD,
+      incomes: nextIncomes,
+      transactions: nextTransactions,
+    });
+  };
+
+  const handleAddIncome = (e) => {
     e.preventDefault();
-    const parsed = parseFloat(tempIncome);
-    if (!Number.isNaN(parsed) && parsed >= 0) {
-      onUpdateMonth({ ...monthData, incomeUSD: round(parsed) });
-    }
-    setEditingIncome(false);
+    if (isReadOnly || numericIncome <= 0 || !incomeAccountId) return;
+
+    const amountUSD = convertAmount(numericIncome, incomeCurrency, 'USD', rate);
+    const newIncome = {
+      id: `inc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: new Date().toLocaleDateString('es-VE'),
+      concept: incomeConcept.trim() || 'Ingreso del período',
+      currency: incomeCurrency,
+      amountNative: round(numericIncome),
+      amountUSD,
+      rateAtEntry: round(rate),
+      accountId: incomeAccountId,
+    };
+
+    const nextIncomes = [newIncome, ...incomes];
+    recalculateMonth(nextIncomes, monthData.transactions);
+    onAdjustAccountBalance(incomeAccountId, newIncome.amountNative, newIncome.currency, newIncome.amountUSD, +1);
+
+    setIncomeConcept('');
+    setIncomeAmount('');
+  };
+
+  const startEditIncome = (inc) => {
+    if (isReadOnly) return;
+    setEditingIncomeId(inc.id);
+    setIncomeDraft({
+      concept: inc.concept,
+      amountNative: String(inc.amountNative),
+      currency: inc.currency,
+      accountId: inc.accountId,
+    });
+  };
+
+  const saveEditIncome = (oldInc) => {
+    const num = parseFloat(incomeDraft.amountNative);
+    if (Number.isNaN(num) || num <= 0 || !incomeDraft.accountId) return;
+
+    const activeRate = oldInc.rateAtEntry || rate;
+    const amountUSD = convertAmount(num, incomeDraft.currency, 'USD', activeRate);
+
+    const updatedInc = {
+      ...oldInc,
+      concept: incomeDraft.concept.trim() || 'Ingreso del período',
+      currency: incomeDraft.currency,
+      amountNative: round(num),
+      amountUSD,
+      accountId: incomeDraft.accountId,
+    };
+
+    const nextIncomes = incomes.map((i) => (i.id === oldInc.id ? updatedInc : i));
+    recalculateMonth(nextIncomes, monthData.transactions);
+
+    // Revertir ingreso anterior y aplicar el nuevo ingreso
+    onAdjustAccountBalance(oldInc.accountId, oldInc.amountNative, oldInc.currency, oldInc.amountUSD, -1);
+    onAdjustAccountBalance(updatedInc.accountId, updatedInc.amountNative, updatedInc.currency, updatedInc.amountUSD, +1);
+    setEditingIncomeId(null);
+  };
+
+  const deleteIncome = (inc) => {
+    if (isReadOnly) return;
+    const nextIncomes = incomes.filter((i) => i.id !== inc.id);
+    recalculateMonth(nextIncomes, monthData.transactions);
+    onAdjustAccountBalance(inc.accountId, inc.amountNative, inc.currency, inc.amountUSD, -1);
   };
 
   const handleAddTransaction = (e) => {
@@ -69,14 +160,12 @@ export default function RegisterView({
       amountUSD,
       feeUSD,
       totalDebitUSD,
+      rateAtTx: round(rate),
       accountId,
       paymentMethod,
     };
 
-    onUpdateMonth({
-      ...monthData,
-      transactions: [newTx, ...monthData.transactions],
-    });
+    recalculateMonth(incomes, [newTx, ...monthData.transactions]);
     onReconcileTransaction(null, newTx);
 
     setConcept('');
@@ -100,9 +189,11 @@ export default function RegisterView({
     const num = parseFloat(txDraft.amountNative);
     if (!txDraft.concept.trim() || Number.isNaN(num) || num <= 0) return;
 
+    // Conserva la tasa histórica del movimiento para no alterar montos de fechas anteriores
+    const txRate = oldTx.rateAtTx || rate;
     const newFee = calculateFeeDetails(num, txDraft.paymentMethod);
-    const amountUSD = convertAmount(num, txDraft.currency, 'USD', rate);
-    const feeUSD = convertAmount(newFee.fee, txDraft.currency, 'USD', rate);
+    const amountUSD = convertAmount(num, txDraft.currency, 'USD', txRate);
+    const feeUSD = convertAmount(newFee.fee, txDraft.currency, 'USD', txRate);
 
     const updatedTx = {
       ...oldTx,
@@ -119,65 +210,198 @@ export default function RegisterView({
       block: txDraft.block,
     };
 
-    onUpdateMonth({
-      ...monthData,
-      transactions: monthData.transactions.map((t) => (t.id === oldTx.id ? updatedTx : t)),
-    });
+    const nextTransactions = monthData.transactions.map((t) => (t.id === oldTx.id ? updatedTx : t));
+    recalculateMonth(incomes, nextTransactions);
     onReconcileTransaction(oldTx, updatedTx);
     setEditingTxId(null);
   };
 
   const deleteTx = (tx) => {
     if (isReadOnly) return;
-    onUpdateMonth({
-      ...monthData,
-      transactions: monthData.transactions.filter((t) => t.id !== tx.id),
-    });
+    const nextTransactions = monthData.transactions.filter((t) => t.id !== tx.id);
+    recalculateMonth(incomes, nextTransactions);
     onReconcileTransaction(tx, null);
   };
 
   return (
     <div className="p-4 space-y-4">
-      <div className="bg-slate-900 text-white p-3.5 rounded-2xl flex items-center justify-between">
-        <div>
-          <span className="text-[11px] uppercase text-slate-400 font-semibold">Ingreso del Período</span>
-          {editingIncome ? (
-            <form onSubmit={handleSaveIncome} className="flex items-center gap-1.5 mt-1">
-              <input
-                type="number"
-                step="0.01"
-                value={tempIncome}
-                onChange={(e) => setTempIncome(e.target.value)}
-                className="w-28 bg-slate-800 border border-emerald-500 rounded-lg px-2 py-1 text-sm font-bold text-white"
-                autoFocus
-              />
-              <button type="submit" className="p-1.5 bg-emerald-600 rounded-lg">
-                <Check className="w-4 h-4" />
-              </button>
-            </form>
-          ) : (
+      {/* Bloque Superior Oscuro: Ingresos con Carga, Banco Destino y Lista en Cascada Modificable */}
+      <div className="bg-slate-900 text-white p-3.5 rounded-2xl shadow-md space-y-3">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <div>
+            <span className="text-[11px] uppercase text-slate-400 font-semibold">
+              Total Ingresos del Período
+            </span>
             <div className="flex items-baseline gap-2 mt-0.5">
               <p className="text-lg font-extrabold text-emerald-400">{formatUSD(monthData.incomeUSD)}</p>
               <span className="text-xs text-slate-400">
                 {formatVES(convertAmount(monthData.incomeUSD, 'USD', 'VES', rate))}
               </span>
             </div>
-          )}
+          </div>
+          <span className="text-[11px] font-bold bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full">
+            {incomes.length} {incomes.length === 1 ? 'ingreso' : 'ingresos'}
+          </span>
         </div>
 
-        {!isReadOnly && !editingIncome && (
-          <button
-            onClick={() => {
-              setTempIncome(String(monthData.incomeUSD));
-              setEditingIncome(true);
-            }}
-            className="p-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-slate-300"
-          >
-            <Edit2 className="w-4 h-4" />
-          </button>
+        {!isReadOnly && (
+          <form onSubmit={handleAddIncome} className="space-y-2">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Fuente (Ej. Quincena, Venta)"
+                value={incomeConcept}
+                onChange={(e) => setIncomeConcept(e.target.value)}
+                className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+              />
+              <div className="flex items-center bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setIncomeCurrency((prev) => (prev === 'USD' ? 'VES' : 'USD'))}
+                  className="px-2.5 py-2 bg-slate-700 text-xs font-bold text-emerald-300"
+                >
+                  {incomeCurrency === 'USD' ? '$' : 'Bs'}
+                </button>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={incomeAmount}
+                  onChange={(e) => setIncomeAmount(e.target.value)}
+                  className="w-24 px-2 py-2 text-xs font-semibold text-white bg-transparent focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <select
+                value={incomeAccountId}
+                onChange={(e) => setIncomeAccountId(e.target.value)}
+                className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none"
+              >
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    Banco: {acc.name} ({acc.currency})
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold px-3 py-2 rounded-xl shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5"/> Sumar
+              </button>
+            </div>
+
+            {numericIncome > 0 && (
+              <p className="text-[11px] text-slate-400">
+                Equivalente a tasa actual (Bs. {Number(rate).toFixed(2)}):{' '}
+                <strong className="text-slate-200">
+                  {incomeCurrency === 'USD' ? formatVES(previewIncomeVES) : formatUSD(previewIncomeUSD)}
+                </strong>
+              </p>
+            )}
+          </form>
+        )}
+
+        {/* Lista en Cascada Modificable de Ingresos */}
+        {incomes.length > 0 && (
+          <div className="space-y-1.5 pt-2 border-t border-slate-800">
+            {incomes.map((inc) => {
+              const incAcc = accounts.find((a) => a.id === inc.accountId);
+              const isEditingInc = editingIncomeId === inc.id;
+
+              return (
+                <div
+                  key={inc.id}
+                  className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-2.5"
+                >
+                  {isEditingInc ? (
+                    <div className="space-y-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={incomeDraft.concept}
+                          onChange={(e) => setIncomeDraft({ ...incomeDraft, concept: e.target.value })}
+                          className="flex-1 min-w-0 bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-xs text-white"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={incomeDraft.amountNative}
+                          onChange={(e) => setIncomeDraft({ ...incomeDraft, amountNative: e.target.value })}
+                          className="w-24 bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-xs font-bold text-white"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={incomeDraft.accountId}
+                          onChange={(e) => setIncomeDraft({ ...incomeDraft, accountId: e.target.value })}
+                          className="flex-1 min-w-0 bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-xs text-white"
+                        >
+                          {accounts.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => saveEditIncome(inc)}
+                          className="inline-flex items-center gap-1 bg-emerald-500 text-slate-950 text-xs font-bold px-2.5 py-1 rounded-lg"
+                        >
+                          <Check className="w-3 h-3"/> Guardar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1" onClick={() => startEditIncome(inc)}>
+                        <div className="flex items-center gap-1.5">
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0"/>
+                          <p className="text-xs font-bold text-white truncate">{inc.concept}</p>
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {incAcc?.name || 'Banco'} • {inc.date}
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-extrabold text-emerald-400">
+                          {inc.currency === 'VES'
+                            ? formatVES(inc.amountNative)
+                            : formatUSD(inc.amountNative)}
+                        </p>
+                        {!isReadOnly && (
+                          <div className="flex items-center justify-end gap-2 mt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => startEditIncome(inc)}
+                              className="text-slate-400 hover:text-emerald-300"
+                            >
+                              <Edit2 className="w-3 h-3"/>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteIncome(inc)}
+                              className="text-slate-400 hover:text-rose-400"
+                            >
+                              <Trash2 className="w-3 h-3"/>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
+      {/* Topes Asignados vs Ejecutado por Bloque */}
       <div className="grid grid-cols-2 gap-2.5">
         {Object.values(BLOCKS_META).map((blk) => {
           const cap = budgetEval.capsByBlock[blk.id];
@@ -206,6 +430,7 @@ export default function RegisterView({
         })}
       </div>
 
+      {/* Formulario de Registro de Gasto / Movimiento */}
       {!isReadOnly && (
         <form onSubmit={handleAddTransaction} className="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-2.5 shadow-xs">
           <p className="text-xs font-bold text-slate-800">
@@ -280,12 +505,13 @@ export default function RegisterView({
               type="submit"
               className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl"
             >
-              <Plus className="w-3.5 h-3.5" /> Registrar
+              <Plus className="w-3.5 h-3.5"/> Registrar
             </button>
           </div>
         </form>
       )}
 
+      {/* Lista en Cascada Modificable de Movimientos */}
       <div className="space-y-2">
         <h3 className="text-xs font-bold text-slate-600 uppercase px-1">
           Movimientos ({monthData.transactions.length})
@@ -299,6 +525,7 @@ export default function RegisterView({
           monthData.transactions.map((tx) => {
             const acc = accounts.find((a) => a.id === tx.accountId);
             const isEditing = editingTxId === tx.id;
+            const historicalRate = tx.rateAtTx || rate;
 
             return (
               <div key={tx.id} className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
@@ -358,7 +585,7 @@ export default function RegisterView({
                       onClick={() => saveEditTx(tx)}
                       className="inline-flex items-center gap-1 bg-emerald-600 text-white text-xs font-bold px-3 py-1 rounded-lg"
                     >
-                      <Check className="w-3 h-3" /> Conciliar y Guardar
+                      <Check className="w-3 h-3"/> Conciliar y Guardar
                     </button>
                   </div>
                 ) : (
@@ -373,6 +600,9 @@ export default function RegisterView({
                       <p className="text-[11px] text-slate-500 mt-1">
                         {acc?.name || 'Cuenta'} • {PAYMENT_METHODS.find((m) => m.id === tx.paymentMethod)?.label}
                       </p>
+                      <p className="text-[10px] text-slate-400">
+                        {tx.date} • Tasa: Bs. {Number(historicalRate).toFixed(2)}
+                      </p>
                       {tx.feeNative > 0 && (
                         <p className="text-[10px] text-amber-700 font-medium">
                           Comisión: {tx.currency === 'VES' ? formatVES(tx.feeNative) : formatUSD(tx.feeNative)}
@@ -385,15 +615,15 @@ export default function RegisterView({
                       <p className="text-[11px] text-slate-500">
                         {tx.currency === 'VES'
                           ? formatVES(tx.totalDebitNative)
-                          : formatVES(convertAmount(tx.totalDebitUSD, 'USD', 'VES', rate))}
+                          : formatVES(convertAmount(tx.totalDebitUSD, 'USD', 'VES', historicalRate))}
                       </p>
                       {!isReadOnly && (
                         <div className="flex items-center justify-end gap-2 mt-1">
                           <button onClick={() => startEditTx(tx)} className="text-slate-400 hover:text-indigo-600">
-                            <Edit2 className="w-3.5 h-3.5" />
+                            <Edit2 className="w-3.5 h-3.5"/>
                           </button>
                           <button onClick={() => deleteTx(tx)} className="text-slate-400 hover:text-rose-600">
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5"/>
                           </button>
                         </div>
                       )}
