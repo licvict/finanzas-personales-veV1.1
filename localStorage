@@ -1,0 +1,20 @@
+finanzas-personales-ve/
+├── index.html
+├── package.json
+├── vite.config.js
+└── src/
+    ├── main.jsx
+    ├── index.css
+    ├── types/
+    │   └── finance.js          # Modelos de datos, constantes bancarias y estructura inicial
+    ├── utils/
+    │   └── mathEngine.js       # Motor de cálculo: céntimos, BCV, prorrateo, comisiones y conciliación
+    ├── components/
+    │   ├── Header.jsx          # Cabecera con Tasa BCV (sync/manual), selector de Año y Meses (Ene-Dic)
+    │   ├── BottomNav.jsx       # Barra inferior contextual con acceso directo a las 3 vistas alternas
+    │   ├── HomeView.jsx        # Pantalla principal (Cuadrícula 2x2 y Cierre Anual)
+    │   ├── BudgetView.jsx      # Presupuesto en cascada con prorrateo en Deudas y Ahorros
+    │   ├── RegisterView.jsx    # Registro de ingresos/gastos, comisiones VE y edición con conciliación
+    │   ├── CashFlowView.jsx    # Bancos/Monederos en moneda nativa + conversión y transferencias
+    │   └── DashboardView.jsx   # Resumen ejecutivo, semáforo y barras de progreso de deudas/ahorros
+    └── App.jsx                 # Estado global, persistencia localStorage y enrutador de vistas
