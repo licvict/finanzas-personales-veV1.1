@@ -6,22 +6,41 @@ import BudgetView from './components/BudgetView.jsx';
 import RegisterView from './components/RegisterView.jsx';
 import CashflowView from './components/CashflowView.jsx';
 import DashboardView from './components/DashboardView.jsx';
+import RatesView from './components/RatesView.jsx';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_BUDGET_SEED,
   createEmptyMonthData,
 } from './data/initialState.js';
 import {
+  convertAmount,
   evaluateBudget,
   computeExecutionSummary,
   reconcileAccounts,
   round,
 } from './utils/financeEngine.js';
 
-const STORAGE_KEY = 'finanzas_ve_vercel_v1';
+const STORAGE_KEY = 'finanzas_ve_vercel_v2';
 
 const buildYearMonths = (seedItems = []) =>
-  Array.from({ length: 12 }, () => createEmptyMonthData(seedItems));
+  Array.from({ length: 12 }, () => {
+    const base = createEmptyMonthData(seedItems);
+    return {
+      ...base,
+      incomes: [
+        {
+          id: `inc_init_${Math.random().toString(36).slice(2, 7)}`,
+          date: new Date().toLocaleDateString('es-VE'),
+          concept: 'Ingreso base inicial',
+          currency: 'USD',
+          amountNative: base.incomeUSD,
+          amountUSD: base.incomeUSD,
+          rateAtEntry: 48.5,
+          accountId: INITIAL_ACCOUNTS[3].id,
+        },
+      ],
+    };
+  });
 
 export default function App() {
   const [state, setState] = useState(() => {
@@ -32,12 +51,21 @@ export default function App() {
       // Ignorar datos corruptos de almacenamiento local
     }
 
+    const initialRate = 48.5;
     return {
       activeYear: 2026,
       selectedYear: 2026,
       monthIndex: 0,
       frequency: 'quincenal',
-      rate: 48.5,
+      rate: initialRate,
+      rateHistory: [
+        {
+          id: 'rate_initial',
+          date: new Date().toISOString().slice(0, 10),
+          value: initialRate,
+          note: 'Tasa inicial de referencia',
+        },
+      ],
       accounts: INITIAL_ACCOUNTS,
       years: {
         2026: {
@@ -76,6 +104,23 @@ export default function App() {
     });
   };
 
+  const handleAdjustAccountBalance = (targetAccountId, amountNative, currency, amountUSD, sign) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((acc) => {
+        if (acc.id !== targetAccountId) return acc;
+        const delta =
+          acc.currency === currency
+            ? round(amountNative)
+            : convertAmount(amountUSD, 'USD', acc.currency, prev.rate);
+        return {
+          ...acc,
+          balance: round(acc.balance + sign * delta),
+        };
+      }),
+    }));
+  };
+
   const handleReconcileTransaction = (oldTx, newTx) => {
     setState((prev) => ({
       ...prev,
@@ -83,11 +128,47 @@ export default function App() {
     }));
   };
 
+  const handleAddRateEntry = (entry) => {
+    setState((prev) => ({
+      ...prev,
+      rate: entry.value,
+      rateHistory: [entry, ...(prev.rateHistory || [])],
+    }));
+  };
+
+  const handleSelectRateValue = (val) => {
+    setState((prev) => ({
+      ...prev,
+      rate: round(val),
+    }));
+  };
+
+  const handleDeleteRateEntry = (id) => {
+    setState((prev) => {
+      const filtered = (prev.rateHistory || []).filter((r) => r.id !== id);
+      return {
+        ...prev,
+        rateHistory: filtered,
+        rate: filtered[0]?.value ?? prev.rate,
+      };
+    });
+  };
+
   const handleSyncRate = () => {
     setState((prev) => {
       const updated = round(Number(prev.rate) + 0.1);
+      const entry = {
+        id: `rate_${Date.now()}`,
+        date: new Date().toISOString().slice(0, 10),
+        value: updated,
+        note: 'Sincronización rápida',
+      };
       setTempRate(String(updated));
-      return { ...prev, rate: updated };
+      return {
+        ...prev,
+        rate: updated,
+        rateHistory: [entry, ...(prev.rateHistory || [])],
+      };
     });
   };
 
@@ -147,10 +228,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 flex justify-center">
       <div className="w-full max-w-[430px] min-h-screen bg-slate-50 flex flex-col shadow-2xl relative">
-        <Header
-          year={state.activeYear}
-          selectedYear={state.selectedYear}
-          onSelectYear={(yr) => setState((prev) => ({ ...prev, selectedYear: yr }))}
+        <Header onSelectYear="{(yr)" selectedYear="{state.selectedYear}" year="{state.activeYear}"> setState((prev) => ({ ...prev, selectedYear: yr }))}
           availableYears={Object.keys(state.years).map(Number)}
           isArchivedYear={isArchivedYear}
           monthIndex={state.monthIndex}
@@ -166,23 +244,11 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto pb-6">
           {activeTab === 'home' && (
-            <HomeView
-              selectedYear={state.selectedYear}
-              monthIndex={state.monthIndex}
-              rate={state.rate}
-              monthData={currentMonthData}
-              totalBudgetedUSD={budgetEvaluation.totalBudgetedUSD}
-              onSelectTab={setActiveTab}
-              onCloseYear={handleCloseYear}
-              archivedSummary={currentYearObj.summary}
-              isArchivedYear={isArchivedYear}
-            />
+            <HomeView archivedSummary="{currentYearObj.summary}" isArchivedYear="{isArchivedYear}" monthData="{currentMonthData}" monthIndex="{state.monthIndex}" onCloseYear="{handleCloseYear}" onSelectTab="{setActiveTab}" rate="{state.rate}" selectedYear="{state.selectedYear}" totalBudgetedUSD="{budgetEvaluation.totalBudgetedUSD}"/>
           )}
 
           {activeTab === 'budget' && (
-            <BudgetView
-              frequency={state.frequency}
-              onChangeFrequency={(freq) => setState((prev) => ({ ...prev, frequency: freq }))}
+            <BudgetView frequency="{state.frequency}" onChangeFrequency="{(freq)"> setState((prev) => ({ ...prev, frequency: freq }))}
               monthData={currentMonthData}
               onUpdateMonth={updateCurrentMonth}
               rate={state.rate}
@@ -191,21 +257,11 @@ export default function App() {
           )}
 
           {activeTab === 'register' && (
-            <RegisterView
-              frequency={state.frequency}
-              monthData={currentMonthData}
-              onUpdateMonth={updateCurrentMonth}
-              accounts={state.accounts}
-              onReconcileTransaction={handleReconcileTransaction}
-              rate={state.rate}
-              isReadOnly={isArchivedYear}
-            />
+            <RegisterView accounts="{state.accounts}" frequency="{state.frequency}" isReadOnly="{isArchivedYear}" monthData="{currentMonthData}" onAdjustAccountBalance="{handleAdjustAccountBalance}" onReconcileTransaction="{handleReconcileTransaction}" onUpdateMonth="{updateCurrentMonth}" rate="{state.rate}"/>
           )}
 
           {activeTab === 'cashflow' && (
-            <CashflowView
-              accounts={state.accounts}
-              onUpdateAccounts={(nextAccounts) =>
+            <CashflowView accounts="{state.accounts}" onUpdateAccounts="{(nextAccounts)">
                 setState((prev) => ({ ...prev, accounts: nextAccounts }))
               }
               rate={state.rate}
@@ -213,17 +269,15 @@ export default function App() {
           )}
 
           {activeTab === 'dashboard' && (
-            <DashboardView
-              yearMonthsData={currentYearObj.months}
-              monthIndex={state.monthIndex}
-              frequency={state.frequency}
-              accounts={state.accounts}
-              rate={state.rate}
-            />
+            <DashboardView accounts="{state.accounts}" frequency="{state.frequency}" monthIndex="{state.monthIndex}" rate="{state.rate}" yearMonthsData="{currentYearObj.months}"/>
+          )}
+
+          {activeTab === 'rates' && (
+            <RatesView []} currentRate="{state.rate}" onAddRate="{handleAddRateEntry}" onDeleteRate="{handleDeleteRateEntry}" onSelectRate="{handleSelectRateValue}" rateHistory="{state.rateHistory" ||/>
           )}
         </main>
 
-        <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
+        <BottomNav activeTab="{activeTab}" onSelectTab="{setActiveTab}"/>
 
         {showRateModal && (
           <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
@@ -248,7 +302,20 @@ export default function App() {
                   onClick={() => {
                     const parsed = parseFloat(tempRate);
                     if (!Number.isNaN(parsed) && parsed > 0) {
-                      setState((prev) => ({ ...prev, rate: round(parsed) }));
+                      const cleanVal = round(parsed);
+                      setState((prev) => ({
+                        ...prev,
+                        rate: cleanVal,
+                        rateHistory: [
+                          {
+                            id: `rate_${Date.now()}`,
+                            date: new Date().toISOString().slice(0, 10),
+                            value: cleanVal,
+                            note: 'Ajuste manual',
+                          },
+                          ...(prev.rateHistory || []),
+                        ],
+                      }));
                     }
                     setShowRateModal(false);
                   }}
