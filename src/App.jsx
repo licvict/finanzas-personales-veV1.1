@@ -13,32 +13,43 @@ import {
   createEmptyMonthData,
 } from './data/initialState.js';
 import {
-  convertAmount,
   evaluateBudget,
   computeExecutionSummary,
   reconcileAccounts,
   round,
 } from './utils/financeEngine.js';
 
-const STORAGE_KEY = 'finanzas_ve_vercel_v2';
+const STORAGE_KEY = 'finanzas_ve_vercel_v3';
 
-const buildYearMonths = (seedItems = []) =>
+const buildYearMonths = (seedItems = [], defaultRate = 48.5) =>
   Array.from({ length: 12 }, () => {
     const base = createEmptyMonthData(seedItems);
+    const seedIncome = Number(base.incomeUSD) || 0;
     return {
       ...base,
-      incomes: [
-        {
-          id: `inc_init_${Math.random().toString(36).slice(2, 7)}`,
-          date: new Date().toLocaleDateString('es-VE'),
-          concept: 'Ingreso base inicial',
-          currency: 'USD',
-          amountNative: base.incomeUSD,
-          amountUSD: base.incomeUSD,
-          rateAtEntry: 48.5,
-          accountId: INITIAL_ACCOUNTS[3].id,
-        },
-      ],
+      incomeUSD: seedIncome,
+      transactions:
+        seedIncome > 0
+          ? [
+              {
+                id: `inc_seed_${Math.random().toString(36).slice(2, 7)}`,
+                kind: 'income',
+                date: new Date().toLocaleDateString('es-VE'),
+                block: null,
+                concept: 'Ingreso base inicial',
+                currency: 'USD',
+                amountNative: seedIncome,
+                feeNative: 0,
+                totalDebitNative: seedIncome,
+                amountUSD: seedIncome,
+                feeUSD: 0,
+                totalDebitUSD: seedIncome,
+                rateAtTx: defaultRate,
+                accountId: INITIAL_ACCOUNTS[3].id,
+                paymentMethod: 'ingreso_directo',
+              },
+            ]
+          : [],
     };
   });
 
@@ -71,7 +82,7 @@ export default function App() {
         2026: {
           closed: false,
           summary: null,
-          months: buildYearMonths(INITIAL_BUDGET_SEED),
+          months: buildYearMonths(INITIAL_BUDGET_SEED, initialRate),
         },
       },
     };
@@ -102,23 +113,6 @@ export default function App() {
         },
       };
     });
-  };
-
-  const handleAdjustAccountBalance = (targetAccountId, amountNative, currency, amountUSD, sign) => {
-    setState((prev) => ({
-      ...prev,
-      accounts: prev.accounts.map((acc) => {
-        if (acc.id !== targetAccountId) return acc;
-        const delta =
-          acc.currency === currency
-            ? round(amountNative)
-            : convertAmount(amountUSD, 'USD', acc.currency, prev.rate);
-        return {
-          ...acc,
-          balance: round(acc.balance + sign * delta),
-        };
-      }),
-    }));
   };
 
   const handleReconcileTransaction = (oldTx, newTx) => {
@@ -212,7 +206,7 @@ export default function App() {
         [nextYear]: {
           closed: false,
           summary: null,
-          months: buildYearMonths(seedForNextYear),
+          months: buildYearMonths(seedForNextYear, prev.rate),
         },
       },
     }));
@@ -228,7 +222,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 flex justify-center">
       <div className="w-full max-w-[430px] min-h-screen bg-slate-50 flex flex-col shadow-2xl relative">
-        <Header onSelectYear="{(yr)" selectedYear="{state.selectedYear}" year="{state.activeYear}"> setState((prev) => ({ ...prev, selectedYear: yr }))}
+        <Header
+          year={state.activeYear}
+          selectedYear={state.selectedYear}
+          onSelectYear={(yr) => setState((prev) => ({ ...prev, selectedYear: yr }))}
           availableYears={Object.keys(state.years).map(Number)}
           isArchivedYear={isArchivedYear}
           monthIndex={state.monthIndex}
@@ -244,11 +241,23 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto pb-6">
           {activeTab === 'home' && (
-            <HomeView archivedSummary="{currentYearObj.summary}" isArchivedYear="{isArchivedYear}" monthData="{currentMonthData}" monthIndex="{state.monthIndex}" onCloseYear="{handleCloseYear}" onSelectTab="{setActiveTab}" rate="{state.rate}" selectedYear="{state.selectedYear}" totalBudgetedUSD="{budgetEvaluation.totalBudgetedUSD}"/>
+            <HomeView
+              selectedYear={state.selectedYear}
+              monthIndex={state.monthIndex}
+              rate={state.rate}
+              monthData={currentMonthData}
+              totalBudgetedUSD={budgetEvaluation.totalBudgetedUSD}
+              onSelectTab={setActiveTab}
+              onCloseYear={handleCloseYear}
+              archivedSummary={currentYearObj.summary}
+              isArchivedYear={isArchivedYear}
+            />
           )}
 
           {activeTab === 'budget' && (
-            <BudgetView frequency="{state.frequency}" onChangeFrequency="{(freq)"> setState((prev) => ({ ...prev, frequency: freq }))}
+            <BudgetView
+              frequency={state.frequency}
+              onChangeFrequency={(freq) => setState((prev) => ({ ...prev, frequency: freq }))}
               monthData={currentMonthData}
               onUpdateMonth={updateCurrentMonth}
               rate={state.rate}
@@ -257,11 +266,21 @@ export default function App() {
           )}
 
           {activeTab === 'register' && (
-            <RegisterView accounts="{state.accounts}" frequency="{state.frequency}" isReadOnly="{isArchivedYear}" monthData="{currentMonthData}" onAdjustAccountBalance="{handleAdjustAccountBalance}" onReconcileTransaction="{handleReconcileTransaction}" onUpdateMonth="{updateCurrentMonth}" rate="{state.rate}"/>
+            <RegisterView
+              frequency={state.frequency}
+              monthData={currentMonthData}
+              onUpdateMonth={updateCurrentMonth}
+              accounts={state.accounts}
+              onReconcileTransaction={handleReconcileTransaction}
+              rate={state.rate}
+              isReadOnly={isArchivedYear}
+            />
           )}
 
           {activeTab === 'cashflow' && (
-            <CashflowView accounts="{state.accounts}" onUpdateAccounts="{(nextAccounts)">
+            <CashflowView
+              accounts={state.accounts}
+              onUpdateAccounts={(nextAccounts) =>
                 setState((prev) => ({ ...prev, accounts: nextAccounts }))
               }
               rate={state.rate}
@@ -269,15 +288,27 @@ export default function App() {
           )}
 
           {activeTab === 'dashboard' && (
-            <DashboardView accounts="{state.accounts}" frequency="{state.frequency}" monthIndex="{state.monthIndex}" rate="{state.rate}" yearMonthsData="{currentYearObj.months}"/>
+            <DashboardView
+              yearMonthsData={currentYearObj.months}
+              monthIndex={state.monthIndex}
+              frequency={state.frequency}
+              accounts={state.accounts}
+              rate={state.rate}
+            />
           )}
 
           {activeTab === 'rates' && (
-            <RatesView []} currentRate="{state.rate}" onAddRate="{handleAddRateEntry}" onDeleteRate="{handleDeleteRateEntry}" onSelectRate="{handleSelectRateValue}" rateHistory="{state.rateHistory" ||/>
+            <RatesView
+              rateHistory={state.rateHistory || []}
+              currentRate={state.rate}
+              onAddRate={handleAddRateEntry}
+              onSelectRate={handleSelectRateValue}
+              onDeleteRate={handleDeleteRateEntry}
+            />
           )}
         </main>
 
-        <BottomNav activeTab="{activeTab}" onSelectTab="{setActiveTab}"/>
+        <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
 
         {showRateModal && (
           <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
