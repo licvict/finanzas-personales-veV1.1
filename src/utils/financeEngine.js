@@ -143,13 +143,14 @@ export const evaluateBudget = (budgetItems, frequencyKey, incomeUSD) => {
   };
 };
 
-// Resumen ejecutado por bloque (incluyendo comisiones en USD)
+// Resumen ejecutado por bloque (excluyendo movimientos tipo ingreso)
 export const computeExecutionSummary = (transactions = []) => {
   const executedByBlock = { fijos: 0, variables: 0, deudas: 0, ahorros: 0 };
   const principalByBlock = { fijos: 0, variables: 0, deudas: 0, ahorros: 0 };
   let totalFeesUSD = 0;
 
   transactions.forEach((tx) => {
+    if (tx.kind === 'income') return;
     if (executedByBlock[tx.block] !== undefined) {
       executedByBlock[tx.block] = addCents(executedByBlock[tx.block], tx.totalDebitUSD);
       principalByBlock[tx.block] = addCents(principalByBlock[tx.block], tx.amountUSD);
@@ -169,25 +170,29 @@ export const computeExecutionSummary = (transactions = []) => {
   };
 };
 
-// Concilia saldos de cuentas bancarias al crear, editar o eliminar un movimiento
+// Concilia saldos de cuentas bancarias al crear, editar o eliminar un movimiento (gasto o ingreso)
 export const reconcileAccounts = (accounts, oldTx, newTx, rate) => {
   return accounts.map((acc) => {
     let updatedBalance = round(acc.balance);
 
     if (oldTx && oldTx.accountId === acc.id) {
-      const revertAmount =
+      const oldAmount =
         acc.currency === oldTx.currency
           ? oldTx.totalDebitNative
           : convertAmount(oldTx.totalDebitUSD, 'USD', acc.currency, rate);
-      updatedBalance = addCents(updatedBalance, revertAmount);
+      updatedBalance = oldTx.kind === 'income'
+        ? subCents(updatedBalance, oldAmount)
+        : addCents(updatedBalance, oldAmount);
     }
 
     if (newTx && newTx.accountId === acc.id) {
-      const debitAmount =
+      const newAmount =
         acc.currency === newTx.currency
           ? newTx.totalDebitNative
           : convertAmount(newTx.totalDebitUSD, 'USD', acc.currency, rate);
-      updatedBalance = subCents(updatedBalance, debitAmount);
+      updatedBalance = newTx.kind === 'income'
+        ? addCents(updatedBalance, newAmount)
+        : subCents(updatedBalance, newAmount);
     }
 
     return {
